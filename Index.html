@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>第五人格对局抽签计分器</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: "Microsoft Yahei", sans-serif;
+        }
+        body {
+            background: #1a1a2e;
+            color: #eee;
+            padding: 30px;
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #ffd700;
+            margin-bottom: 20px;
+        }
+        .box {
+            background: #16213e;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .row {
+            margin: 12px 0;
+        }
+        label {
+            display: inline-block;
+            width: 140px;
+        }
+        input[type="text"], input[type="number"] {
+            padding: 8px 10px;
+            width: 220px;
+            font-size: 16px;
+            border: none;
+            border-radius: 4px;
+            outline: none;
+        }
+        button {
+            padding: 9px 20px;
+            background: #0f3460;
+            color: #fff;
+            border: 1px solid #ffd700;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 15px;
+            margin-right: 10px;
+        }
+        button:hover:not(:disabled) {
+            background: #ffd700;
+            color: #000;
+        }
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            border-color: #666;
+        }
+        .result {
+            line-height: 1.8;
+            font-size: 16px;
+            white-space: pre-wrap;
+            margin-top: 10px;
+            color: #9cf;
+        }
+        .tip {
+            color: #aaa;
+            font-size: 14px;
+            margin: 8px 0;
+        }
+        .score-text {
+            color: #ff8888;
+            font-weight: bold;
+            font-size: 17px;
+        }
+        .fixed-score {
+            border: 1px solid #ffd70077;
+            padding: 12px;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <h1>第五人格对局抽签计分器 Code by Ayin</h1>
+
+    <!-- 玩家输入区域 -->
+    <div class="box" id="inputArea">
+        <h3>第一步：输入5名玩家名称（空格/逗号分隔）</h3>
+        <div class="row">
+            <input type="text" id="playerInput" placeholder="例：A B C D E">
+            <button onclick="initPlayers()">确认玩家名单</button>
+        </div>
+        <div class="result" id="playerShow"></div>
+    </div>
+
+    <!-- 固定计分板（全程显示） -->
+    <div class="box fixed-score" id="fixedScoreBox" style="display:none;">
+        <h3>实时总比分</h3>
+        <div class="result score-text" id="fixedScoreText"></div>
+    </div>
+
+    <!-- 对局操作区域 -->
+    <div class="box" id="gameArea" style="display:none;">
+        <h3>当前第 <span id="roundText">1</span> / 5 轮对局</h3>
+        <div class="result" id="roleShow"></div>
+
+        <div class="row">
+            <button id="btnSurvivorReroll" onclick="reRollSurvivor()">重新抽取求生者（仅1次）</button>
+            <button id="btnHunterReroll" onclick="reRollHunter()">重新抽取监管者（仅1次）</button>
+        </div>
+
+        <div class="row" style="margin-top:15px;">
+            <label>本轮求生逃脱人数：</label>
+            <input type="number" id="escapeNum" min="0" max="4" value="2">
+            <button onclick="calcScore()">提交本轮比分</button>
+        </div>
+
+        <div class="tip">提交后自动进入下一轮，5轮结束展示最终总分</div>
+    </div>
+
+    <!-- 最终结果区域 -->
+    <div class="box" id="finalBox" style="display:none;">
+        <h2 style="color:#ffd700">===== 全部5轮结束 · 最终比分 =====</h2>
+        <div class="result score-text" id="finalScore"></div>
+        <button onclick="resetAll()" style="margin-top:15px;">重新开始全部对局</button>
+    </div>
+
+<script>
+// 角色池（和C++完全对应）
+const survivor_list = [
+    "","幸运儿","医生","律师","慈善家","园丁","魔术师","冒险家","佣兵","空军","机械师","前锋","盲女","祭司","调香师","牛仔","舞女","先知","入殓师","勘探员","咒术师","野人","杂技演员","大副","调酒师","邮差","守墓人","囚徒","昆虫学者","画家","击球手","玩具商","心理学家","病患","小说家","小女孩","哭泣小丑","教授","古董商","作曲家","记者","飞行家","拉拉队员","木偶师","火灾调查员","法罗女士","骑士","气象学家","弓箭手","逃脱大师","幻灯师","斗牛士","默剧艺人"
+];
+const hunter_list = [
+    "","厂长","小丑","鹿头","杰克","蜘蛛","红蝶","黄衣之主","宿伞之魂","摄影师","疯眼","梦之女巫","爱哭鬼","孽蜥","红夫人","26号守卫","使徒","小提琴家","雕刻家","博士","破轮","渔女","蜡像师","噩梦","记录员","隐士","守夜人","歌剧演员","愚人金","时空之影","跛脚羊","喧嚣","杂货商","台球手","女王蜂","牙医"
+];
+const SURVIVOR_NUM = survivor_list.length - 1;
+const HUNTER_NUM = hunter_list.length - 1;
+
+// 全局变量
+let playerNames = [];
+let score = [0,0,0,0,0,0];
+let roundNum = 0;
+let survivorFlag = [];
+let hunterFlag = [];
+let currentSurvivors = [];
+let currentHunters = [];
+// 限制刷新次数标记
+let canRerollSurvivor = true;
+let canRerollHunter = true;
+
+// 重置标记数组
+function resetFlag(){
+    survivorFlag = new Array(SURVIVOR_NUM + 1).fill(false);
+    hunterFlag = new Array(HUNTER_NUM + 1).fill(false);
+}
+
+// 随机不重复抽取角色
+function randomPick(isSurvivor, count){
+    resetFlag();
+    let res = [];
+    const maxNum = isSurvivor ? SURVIVOR_NUM : HUNTER_NUM;
+    const list = isSurvivor ? survivor_list : hunter_list;
+    const flagArr = isSurvivor ? survivorFlag : hunterFlag;
+
+    for(let i=0; i<count; i++){
+        let num;
+        do{
+            num = Math.floor(Math.random() * maxNum) + 1;
+        }while(flagArr[num]);
+        flagArr[num] = true;
+        res.push(list[num]);
+    }
+    return res;
+}
+
+// 渲染当前轮角色信息
+function renderRole(){
+    let html = "=== 本轮角色 ===\n";
+    html += "求生者角色：" + currentSurvivors.join("  ") + "\n";
+    html += "监管者角色：" + currentHunters.join("  ");
+    document.getElementById("roleShow").innerText = html;
+}
+
+// 更新固定计分板（全程可见）
+function updateFixedScoreBoard() {
+    const nameLine = playerNames.join(" : ");
+    const scoreLine = score.slice(1,6).join(" : ");
+    let text = "玩家：" + nameLine + "\n当前积分：" + scoreLine;
+    document.getElementById("fixedScoreText").innerText = text;
+}
+
+// 重新抽求生（限制仅1次）
+function reRollSurvivor(){
+    if (!canRerollSurvivor) return;
+    currentSurvivors = randomPick(true, 4);
+    renderRole();
+    canRerollSurvivor = false;
+    document.getElementById("btnSurvivorReroll").disabled = true;
+}
+
+// 重新抽监管（限制仅1次）
+function reRollHunter(){
+    if (!canRerollHunter) return;
+    currentHunters = randomPick(false, 2);
+    renderRole();
+    canRerollHunter = false;
+    document.getElementById("btnHunterReroll").disabled = true;
+}
+
+// 初始化玩家名单
+function initPlayers(){
+    const inputVal = document.getElementById("playerInput").value.trim();
+    const names = inputVal.split(/[, ]+/).filter(s=>s!="");
+    if(names.length !== 5){
+        alert("必须输入恰好5名玩家名称！");
+        return;
+    }
+    playerNames = names;
+    score = [0,0,0,0,0,0];
+    roundNum = 0;
+
+    let showStr = "玩家名单顺序：" + playerNames.join("  ");
+    document.getElementById("playerShow").innerText = showStr;
+
+    document.getElementById("inputArea").style.display = "block";
+    document.getElementById("fixedScoreBox").style.display = "block";
+    document.getElementById("gameArea").style.display = "block";
+    document.getElementById("finalBox").style.display = "none";
+
+    updateFixedScoreBoard();
+    nextRound();
+}
+
+// 进入下一轮，重置刷新次数限制
+function nextRound(){
+    roundNum++;
+    document.getElementById("roundText").innerText = roundNum;
+    // 每轮重置刷新权限与按钮状态
+    canRerollSurvivor = true;
+    canRerollHunter = true;
+    document.getElementById("btnSurvivorReroll").disabled = false;
+    document.getElementById("btnHunterReroll").disabled = false;
+
+    currentSurvivors = randomPick(true,6);
+    currentHunters = randomPick(false,3);
+    renderRole();
+}
+
+// 计算本轮积分
+function calcScore(){
+    const k = parseInt(document.getElementById("escapeNum").value);
+    if(isNaN(k) || k<0 || k>4){
+        alert("逃脱人数必须是0~4的数字");
+        return;
+    }
+    let hunter_mark = 4 - k;
+    let survivor_mark = k;
+    if(k === 0) hunter_mark = 5;
+    if(k === 4) survivor_mark = 5;
+
+    for(let i=1; i<=5; i++){
+        if(i === roundNum){
+            score[i] += hunter_mark;
+        }else{
+            score[i] += survivor_mark;
+        }
+    }
+
+    // 更新顶部固定计分板
+    updateFixedScoreBoard();
+
+    if(roundNum >=5){
+        setTimeout(()=>{
+            document.getElementById("gameArea").style.display = "none";
+            let finalStr = playerNames.join(" : ") + "\n" + score.slice(1,6).join(" : ");
+            document.getElementById("finalScore").innerText = finalStr;
+            document.getElementById("finalBox").style.display = "block";
+        }, 600);
+    }else{
+        setTimeout(nextRound, 800);
+    }
+}
+
+// 全部重置
+function resetAll(){
+    document.getElementById("inputArea").style.display = "block";
+    document.getElementById("fixedScoreBox").style.display = "none";
+    document.getElementById("gameArea").style.display = "none";
+    document.getElementById("finalBox").style.display = "none";
+    document.getElementById("playerInput").value = "";
+    document.getElementById("playerShow").innerText = "";
+    document.getElementById("roleShow").innerText = "";
+    document.getElementById("fixedScoreText").innerText = "";
+}
+</script>
+</body>
+</html>
